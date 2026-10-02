@@ -3,7 +3,6 @@ import type { InferSelectModel } from "drizzle-orm";
 import type { defibrillatorsTable } from "@/../drizzle/schema";
 
 export interface AEDsData {
-  location: string;
   access: string | null;
   emergency: string;
   level: string | null;
@@ -11,7 +10,7 @@ export interface AEDsData {
   emergencyPhone: string | null;
   openingHours: string | null;
   indoor: string | null;
-  defibrillatorLocation: string;
+  defibrillatorLocation: string | null;
 }
 
 export type Defibrillator = InferSelectModel<typeof defibrillatorsTable>;

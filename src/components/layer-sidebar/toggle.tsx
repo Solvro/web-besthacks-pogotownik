@@ -1,22 +1,17 @@
 "use client";
 
+import { useIsFetching } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
+import { LAYER_ICONS } from "@/config/icons";
+import { layerQueryKey } from "@/hooks/use-layer-data";
 import { useMap } from "@/hooks/use-map";
-import { Layer } from "@/lib/enums";
+import type { Layer } from "@/lib/enums";
 import { cn } from "@/lib/utils";
 import type { SynchronousReactNode } from "@/types/helpers";
-
-const ICON_COLORS = {
-  [Layer.Smog]: "text-green-500",
-  [Layer.AEDs]: "text-red-500",
-  [Layer.Fires]: "text-orange-500",
-  [Layer.Floods]: "text-blue-500",
-  [Layer.Reports]: "text-purple-500",
-  [Layer.Shelters]: "text-yellow-500",
-};
 
 export function LayerToggle({
   layer,
@@ -28,8 +23,11 @@ export function LayerToggle({
   description: SynchronousReactNode;
 }) {
   const { enabledLayers, toggleLayer } = useMap();
+  const isFetching = useIsFetching({ queryKey: layerQueryKey(layer) }) > 0;
   const id = `toggle-${layer.replaceAll(/\s+/g, "-").toLowerCase()}`;
   const checked = enabledLayers[layer];
+  const { color } = LAYER_ICONS[layer];
+
   return (
     <Label
       htmlFor={id}
@@ -53,9 +51,17 @@ export function LayerToggle({
         })}
       />
       <div className="grid w-full gap-1.5 font-normal">
-        <div className="flex w-full items-center justify-between">
+        <div className="flex w-full items-center justify-between gap-2">
           <h1 className="text-sm leading-none font-medium">{layer}</h1>
-          <div className={cn(ICON_COLORS[layer])}>{icon}</div>
+          <span
+            className="flex size-6 shrink-0 items-center justify-center rounded-md"
+            style={{
+              color,
+              backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
+            }}
+          >
+            {checked && isFetching ? <Spinner className="size-3.5" /> : icon}
+          </span>
         </div>
         <p className="text-muted-foreground text-xs text-balance">
           {description}

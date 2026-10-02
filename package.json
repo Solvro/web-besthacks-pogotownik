@@ -9,6 +9,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx drizzle/seeds/defibrillators.ts",
     "db:studio": "drizzle-kit studio",
+    "db:sync-shelters": "tsx drizzle/seeds/shelters.ts",
     "dev": "next dev --turbo",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

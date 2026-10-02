@@ -1,5 +1,6 @@
 export enum Layer {
   Shelters = "Schrony",
+  Drones = "Drony i rakiety",
   Smog = "Jakość powietrza",
   Fires = "Pożary",
   Floods = "Poziom wody",

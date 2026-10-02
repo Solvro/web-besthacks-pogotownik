@@ -3,14 +3,16 @@ export interface StationData {
   stacja: string;
   rzeka: string;
   wojewodztwo: string;
-  lon: number;
-  lat: number;
-  stan_wody: string;
-  stan_wody_data_pomiaru: string;
+  lon: string | null;
+  lat: string | null;
+  stan_alarmowy: string | null;
+  stan_ostrzegawczy: string | null;
+  stan_wody: string | null;
+  stan_wody_data_pomiaru: string | null;
   temperatura_wody: string | null;
   temperatura_wody_data_pomiaru: string | null;
-  przelyw: string;
-  przeplyw_data: string;
+  przeplyw: string | null;
+  przeplyw_data: string | null;
   zjawisko_lodowe: string;
   zjawisko_lodowe_data_pomiaru: string;
   zjawisko_zarastania: string;
@@ -18,6 +20,12 @@ export interface StationData {
 }
 
 export interface FloodsData {
-  warningLevel: number;
-  reportedAt?: Date | null;
+  /** 1 – warning level exceeded, 2 – alarm level exceeded */
+  warningLevel: 1 | 2;
+  station: string;
+  river: string;
+  waterLevel: number;
+  warningThreshold: number;
+  alarmThreshold: number;
+  measuredAt: string;
 }

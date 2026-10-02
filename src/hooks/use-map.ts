@@ -3,31 +3,27 @@
 import { createContext, useContext } from "react";
 
 import type { Layer } from "@/lib/enums";
-import type {
-  Coordinates,
-  LabelledLayerLocation,
-  LabelledMetadata,
-} from "@/types/app";
+import type { Coordinates, EnabledLayers, Viewport } from "@/types/app";
+
+/** The subset of the Google Maps instance used to move the camera. */
+export interface MapHandle {
+  panTo: (center: Coordinates) => void;
+  setZoom: (zoom: number) => void;
+}
 
 export interface MapContextValue {
-  enabledLayers: Record<Layer, boolean>;
+  enabledLayers: EnabledLayers;
   toggleLayer: (layer: Layer) => void;
   center: Coordinates;
-  setCenter: (center: Coordinates) => void;
   zoom: number;
-  setZoom: (zoom: number) => void;
-  bounds: { nw: Coordinates; se: Coordinates } | null;
-  setBounds: (bounds: { nw: Coordinates; se: Coordinates } | null) => void;
-  distance: number;
-  setDistance: (distance: number) => void;
-  openDialog: boolean;
-  setOpenDialog: (open: boolean) => void;
-  dialogData: LabelledMetadata<Layer> | null;
-  setDialogData: ({ layer, metadata }: LabelledMetadata<Layer>) => void;
-  locations: LabelledLayerLocation<Layer>[];
-  isLoading: boolean;
-  setIsLoading: (loading: boolean) => void;
-  refetch: () => Promise<unknown>;
+  /** Last settled viewport reported by the map. */
+  viewport: Viewport | null;
+  setViewport: (viewport: Viewport) => void;
+  registerMap: (map: MapHandle | null) => void;
+  flyTo: (center: Coordinates, zoom?: number) => void;
+  userLocation: Coordinates | null;
+  isLocating: boolean;
+  locateUser: () => Promise<Coordinates | null>;
 }
 
 export const MapContext = createContext<MapContextValue | undefined>(undefined);

@@ -1,71 +1,84 @@
-import type { Layer } from "@/lib/enums";
-import { cn } from "@/lib/utils";
-import type { LabelledLayerLocation } from "@/types/app";
+import { memo } from "react";
 
-import { Marker } from "./marker";
+import { LAYER_ICONS } from "@/config/icons";
+import { Layer } from "@/lib/enums";
+import type { Coordinates } from "@/types/app";
 
-interface ClusterMarkerProps {
+const LAYERS = Object.values(Layer);
+
+function formatCount(count: number) {
+  if (count < 1000) {
+    return String(count);
+  }
+  const thousands = count / 1000;
+  return `${thousands < 10 ? thousands.toFixed(1).replace(".", ",") : String(Math.round(thousands))}k`;
+}
+
+/** Builds a ring whose segments show how much each layer contributes to the cluster. */
+function compositionGradient(counts: Partial<Record<Layer, number>>) {
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  let start = 0;
+  const stops = LAYERS.flatMap((layer) => {
+    const count = counts[layer];
+    if (count == null || count === 0) {
+      return [];
+    }
+    const end = start + (count / total) * 360;
+    const stop = `${LAYER_ICONS[layer].color} ${start.toFixed(1)}deg ${end.toFixed(1)}deg`;
+    start = end;
+    return [stop];
+  });
+  return `conic-gradient(${stops.join(", ")})`;
+}
+
+function dominantColor(counts: Partial<Record<Layer, number>>) {
+  let best: Layer = LAYERS[0];
+  for (const layer of LAYERS) {
+    if ((counts[layer] ?? 0) > (counts[best] ?? 0)) {
+      best = layer;
+    }
+  }
+  return LAYER_ICONS[best].color;
+}
+
+function ClusterMarkerComponent({
+  lat,
+  lng,
+  total,
+  counts,
+  expansionZoom,
+  onExpand,
+}: {
   lat: number;
   lng: number;
-  pointCount: number;
-  points: {
-    properties: {
-      layerLocation: LabelledLayerLocation<Layer>;
-    };
-  }[];
-  onClick?: () => void;
-}
-
-function getClusterSize(pointCount: number) {
-  if (pointCount >= 100) {
-    return "large";
-  }
-  if (pointCount >= 10) {
-    return "medium";
-  }
-  return "small";
-}
-
-function getClusterStyles(size: "small" | "medium" | "large") {
-  const baseStyles =
-    "rounded-full border-2 border-white dark:border-white/50 flex items-center justify-center text-white font-bold shadow-lg cursor-pointer hover:scale-110 transition-transform";
-
-  switch (size) {
-    case "small": {
-      return cn(baseStyles, "bg-blue-500 w-8 h-8 text-xs");
-    }
-    case "medium": {
-      return cn(baseStyles, "bg-blue-600 w-10 h-10 text-sm");
-    }
-    case "large": {
-      return cn(baseStyles, "bg-blue-700 w-12 h-12 text-base");
-    }
-  }
-}
-
-export function ClusterMarker({
-  pointCount,
-  points,
-  onClick,
-}: ClusterMarkerProps) {
-  if (pointCount === 1 && points.length > 0) {
-    const { layerLocation } = points[0].properties;
-    return (
-      <Marker
-        layer={layerLocation.layer}
-        lat={layerLocation.lat}
-        lng={layerLocation.lng}
-        meta={layerLocation.meta}
-      />
-    );
-  }
-
-  const size = getClusterSize(pointCount);
-  const styles = getClusterStyles(size);
+  total: number;
+  counts: Partial<Record<Layer, number>>;
+  expansionZoom: number;
+  onExpand: (center: Coordinates, zoom: number) => void;
+}) {
+  const size = Math.round(30 + Math.min(4, Math.log10(total)) * 8);
+  const color = dominantColor(counts);
 
   return (
-    <button type="button" className={styles} onClick={onClick}>
-      {pointCount}
+    <button
+      type="button"
+      aria-label={`${String(total)} obiektów – przybliż`}
+      onClick={() => {
+        onExpand({ lat, lng }, expansionZoom);
+      }}
+      className="group flex -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full p-[3px] transition-transform duration-150 outline-none hover:scale-110 focus-visible:scale-110"
+      style={{
+        width: size,
+        height: size,
+        background: compositionGradient(counts),
+        boxShadow: `0 0 0 4px color-mix(in srgb, ${color} 18%, transparent), 0 3px 8px rgb(0 0 0 / 0.16)`,
+      }}
+    >
+      <span className="bg-background text-foreground flex size-full items-center justify-center rounded-full text-[11px] font-bold tabular-nums">
+        {formatCount(total)}
+      </span>
     </button>
   );
 }
+
+export const ClusterMarker = memo(ClusterMarkerComponent);

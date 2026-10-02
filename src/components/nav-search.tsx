@@ -6,6 +6,7 @@ import React, { useEffect, useState } from "react";
 import { geocodeByAddress, getLatLng } from "react-google-places-autocomplete";
 import { toast } from "sonner";
 
+import { DEFAULT_MAP_ZOOM } from "@/config/constants";
 import { useMap } from "@/hooks/use-map";
 
 import { NavCenterLocation } from "./nav-center-location";
@@ -35,7 +36,7 @@ async function getCoordsFromAddress(address: string) {
 
 export function NavSearch() {
   const [inputValue, setInputValue] = useState("");
-  const { setCenter, setZoom } = useMap();
+  const { flyTo } = useMap();
   const [pendingSearch, setPendingSearch] = useState<string | null>(null);
   const pathname = usePathname();
   const segments = pathname.split("/");
@@ -50,14 +51,13 @@ export function NavSearch() {
     async function performSearch(search: string) {
       const coords = await getCoordsFromAddress(search);
       if (coords !== null) {
-        setCenter({ lat: coords.lat, lng: coords.lng });
-        setZoom(14);
+        flyTo(coords, DEFAULT_MAP_ZOOM);
       }
     }
 
     void performSearch(pendingSearch);
     setPendingSearch(null);
-  }, [isMapPage, pendingSearch, setCenter, setZoom]);
+  }, [isMapPage, pendingSearch, flyTo]);
 
   function handleSearch() {
     if (!isMapPage) {
