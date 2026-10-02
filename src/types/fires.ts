@@ -1,4 +1,11 @@
+export type FireConfidence = "low" | "nominal" | "high";
+
 export interface FiresData {
-  intensity: number;
-  reportedAt: Date;
+  intensity: 1 | 2 | 3;
+  /** Fire radiative power in megawatts */
+  frp: number;
+  confidence: FireConfidence;
+  satellite: string;
+  isDaytime: boolean;
+  detectedAt: string;
 }

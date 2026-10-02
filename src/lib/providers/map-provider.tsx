@@ -1,123 +1,108 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ReactNode } from "react";
 
 import { DEFAULT_MAP_ZOOM, SKS_COORDINATES } from "@/config/constants";
 import { MapContext } from "@/hooks/use-map";
-import type { LabelledMetadata, LayerFetchFunction } from "@/types/app";
+import type { MapHandle } from "@/hooks/use-map";
+import type { Coordinates, Viewport } from "@/types/app";
 
-import { Layer } from "../enums";
-import {
-  getEnabledLayersFromCookie,
-  saveEnabledLayersToCookie,
-} from "../helpers/cookies";
-import { typedEntries } from "../helpers/typescript";
-import { getAedsInDistance } from "../services/aed";
-import { getFireReports } from "../services/fires";
-import { getFloodWarnings } from "../services/floods";
-import { getAllReports } from "../services/reports";
-import { getShelters } from "../services/shelters";
-import { getAirQuality } from "../services/smog";
+import type { Layer } from "../enums";
+import { enabledLayersStore } from "../helpers/cookies";
+import { getCurrentLocation } from "../helpers/geolocation";
 
-export const LAYER_FETCH_FUNCTIONS: { [L in Layer]: LayerFetchFunction<L> } = {
-  [Layer.Smog]: getAirQuality,
-  [Layer.Fires]: getFireReports,
-  [Layer.Floods]: getFloodWarnings,
-  [Layer.Shelters]: getShelters,
-  [Layer.AEDs]: getAedsInDistance,
-  [Layer.Reports]: getAllReports,
-};
+interface CameraTarget {
+  center: Coordinates;
+  zoom?: number;
+}
+
+function moveCamera(map: MapHandle, { center, zoom }: CameraTarget) {
+  if (zoom != null) {
+    map.setZoom(zoom);
+  }
+  map.panTo(center);
+}
 
 export function MapContextProvider({ children }: { children: ReactNode }) {
-  const [center, setCenter] = useState(SKS_COORDINATES);
-  const [isForceLoading, setIsForceLoading] = useState(false);
-  const [bounds, setBounds] = useState<{
-    nw: { lat: number; lng: number };
-    se: { lat: number; lng: number };
-  } | null>(null);
-  const [distance, setDistance] = useState(100);
-  const [zoom, setZoom] = useState(DEFAULT_MAP_ZOOM);
-  const [dialogData, setDialogData] = useState<LabelledMetadata<Layer> | null>(
-    null,
+  const [viewport, setViewport] = useState<Viewport | null>(null);
+  const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+  const enabledLayers = useSyncExternalStore(
+    enabledLayersStore.subscribe,
+    enabledLayersStore.getSnapshot,
+    enabledLayersStore.getServerSnapshot,
   );
-  const [enabledLayers, setEnabledLayers] = useState(() =>
-    getEnabledLayersFromCookie(),
+  const mapRef = useRef<MapHandle | null>(null);
+  const pendingTargetRef = useRef<CameraTarget | null>(null);
+
+  const toggleLayer = useCallback((layer: Layer) => {
+    const previous = enabledLayersStore.getSnapshot();
+    enabledLayersStore.set({ ...previous, [layer]: !previous[layer] });
+  }, []);
+
+  const registerMap = useCallback((map: MapHandle | null) => {
+    mapRef.current = map;
+    if (map != null && pendingTargetRef.current != null) {
+      moveCamera(map, pendingTargetRef.current);
+      pendingTargetRef.current = null;
+    }
+  }, []);
+
+  const flyTo = useCallback((center: Coordinates, zoom?: number) => {
+    if (mapRef.current == null) {
+      pendingTargetRef.current = { center, zoom };
+      return;
+    }
+    moveCamera(mapRef.current, { center, zoom });
+  }, []);
+
+  const locateUser = useCallback(async () => {
+    setIsLocating(true);
+    try {
+      const location = await getCurrentLocation();
+      setUserLocation(location);
+      flyTo(location, DEFAULT_MAP_ZOOM);
+      return location;
+    } catch (error) {
+      console.error("Error getting current location:", error);
+      return null;
+    } finally {
+      setIsLocating(false);
+    }
+  }, [flyTo]);
+
+  const value = useMemo(
+    () => ({
+      enabledLayers,
+      toggleLayer,
+      center: viewport?.center ?? SKS_COORDINATES,
+      zoom: viewport?.zoom ?? DEFAULT_MAP_ZOOM,
+      viewport,
+      setViewport,
+      registerMap,
+      flyTo,
+      userLocation,
+      isLocating,
+      locateUser,
+    }),
+    [
+      enabledLayers,
+      toggleLayer,
+      viewport,
+      registerMap,
+      flyTo,
+      userLocation,
+      isLocating,
+      locateUser,
+    ],
   );
-  const [openDialog, setOpenDialog] = useState(false);
 
-  async function fetchLocations() {
-    const layersToFetch = typedEntries(enabledLayers).filter(
-      ([_layer, enabled]) => enabled,
-    );
-    const locations = await Promise.all(
-      layersToFetch.map(async ([layer]) => {
-        const fetchFunction = LAYER_FETCH_FUNCTIONS[layer];
-
-        // Adjust distance based on zoom level for better performance
-        let adjustedDistance = distance;
-        if (zoom < 10) {
-          // At lower zoom levels, reduce the search radius significantly
-          adjustedDistance = Math.min(distance, 1000);
-        } else if (zoom < 13) {
-          // At medium zoom levels, use moderate radius
-          adjustedDistance = Math.min(distance, 5000);
-        }
-
-        const result = await fetchFunction(center, {
-          distance: adjustedDistance,
-        });
-
-        return result.map((location) => ({ ...location, layer }));
-      }),
-    );
-
-    return locations.flat();
-  }
-
-  const query = useQuery({
-    queryKey: ["map", "locations", center, enabledLayers, zoom, distance],
-    queryFn: fetchLocations,
-    refetchOnMount: true,
-    staleTime: zoom < 10 ? 30_000 : 10_000, // Keep data fresh longer at lower zoom levels
-  });
-
-  function toggleLayer(layer: Layer) {
-    setEnabledLayers((previous) => {
-      const newEnabledLayers = {
-        ...previous,
-        [layer]: !previous[layer],
-      };
-      saveEnabledLayersToCookie(newEnabledLayers);
-      return newEnabledLayers;
-    });
-  }
-
-  return (
-    <MapContext.Provider
-      value={{
-        enabledLayers,
-        toggleLayer,
-        center,
-        setCenter,
-        zoom,
-        setZoom,
-        bounds,
-        setBounds,
-        distance,
-        setDistance,
-        openDialog,
-        setOpenDialog,
-        dialogData,
-        setDialogData,
-        isLoading: query.isLoading || isForceLoading,
-        setIsLoading: setIsForceLoading,
-        locations: query.data ?? [],
-        refetch: query.refetch,
-      }}
-    >
-      {children}
-    </MapContext.Provider>
-  );
+  return <MapContext.Provider value={value}>{children}</MapContext.Provider>;
 }

@@ -1,5 +1,3 @@
-"use server";
-
 import { SERVICE_CONFIG } from "@/config/constants";
 import type { LayerFetchFunction } from "@/types/app";
 import type {
@@ -11,7 +9,7 @@ import type {
 
 import { fetchQuery } from "../api";
 import { Layer } from "../enums";
-import { getClosestPoints } from "../helpers/geography";
+import { getClosestPoints, isInBounds } from "../helpers/geography";
 import {
   arrayAverage,
   deserializeNullableDate,
@@ -23,7 +21,10 @@ const VALUE_CATEGORY_NAMES = [
   "Umiarkowana",
   "Dostateczna",
   "Zła",
+  "Bardzo zła",
 ];
+
+const MAX_STATIONS = 30;
 
 let _allSmogStations: Promise<SanitizedAirQualityMeasuringStation[]> | null =
   null;
@@ -66,9 +67,11 @@ function calculateOverallQuality(
     data.pm25.value,
     data.o3.value,
   ];
+  if (data.value != null) {
+    return data.value;
+  }
   const values = allValues.filter((value) => value != null);
-  const average = arrayAverage(values);
-  return average;
+  return Math.round(arrayAverage(values));
 }
 
 async function getAllSmogStations(): Promise<
@@ -77,7 +80,10 @@ async function getAllSmogStations(): Promise<
   if (_allSmogStations != null) {
     return _allSmogStations;
   }
-  _allSmogStations = fetchAllSmogStations();
+  _allSmogStations = fetchAllSmogStations().catch((error: unknown) => {
+    _allSmogStations = null;
+    throw error;
+  });
   return _allSmogStations;
 }
 async function getAirQualityAtStation(
@@ -91,7 +97,9 @@ async function getAirQualityAtStation(
   });
   const indexData = data.AqIndex;
   const sanitized = {
-    calculatedAt: new Date(indexData["Data wykonania obliczeń indeksu"]),
+    calculatedAt: deserializeNullableDate(
+      indexData["Data wykonania obliczeń indeksu"],
+    ),
     value: indexData["Wartość indeksu"],
     categoryName: indexData["Nazwa kategorii indeksu"],
     so2: {
@@ -140,15 +148,19 @@ async function getAirQualityAtStation(
   };
 }
 
-/** Gets the air quality data based for the specified point based on the `count` nearest measurement stations. */
-export const getAirQuality: LayerFetchFunction<Layer.Smog> = async (
-  point,
-  options,
-) => {
+/** Gets the air quality at the stations visible in the viewport, closest to its center first. */
+export const getAirQuality: LayerFetchFunction<Layer.Smog> = async ({
+  bounds,
+  center,
+}) => {
   const stations = await getAllSmogStations();
-  const closestStations = getClosestPoints(point, stations, options?.count);
+  const closestStations = getClosestPoints(
+    center,
+    stations.filter((station) => isInBounds(station, bounds)),
+    MAX_STATIONS,
+  );
   const quality = await Promise.all(
-    closestStations.map(async (station) => ({
+    closestStations.map(async ({ distance: _distance, ...station }) => ({
       lat: station.lat,
       lng: station.lng,
       meta: {
@@ -157,7 +169,10 @@ export const getAirQuality: LayerFetchFunction<Layer.Smog> = async (
       },
     })),
   );
-  return quality.filter(
-    (entry) => !Number.isNaN(entry.meta.airQuality.overallValue),
-  );
+  return {
+    points: quality.filter(
+      (entry) => !Number.isNaN(entry.meta.airQuality.overallValue),
+    ),
+    clusters: [],
+  };
 };

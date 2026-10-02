@@ -3,25 +3,18 @@
 import { LocateFixed } from "lucide-react";
 import { toast } from "sonner";
 
-import { DEFAULT_MAP_ZOOM } from "@/config/constants";
 import { useMap } from "@/hooks/use-map";
-import { getCurrentLocation } from "@/lib/helpers/geolocation";
 
 import { Button } from "./ui/button";
+import { Spinner } from "./ui/spinner";
 
 export function NavCenterLocation() {
-  const { setCenter, setZoom, setIsLoading } = useMap();
+  const { locateUser, isLocating } = useMap();
 
   async function handleCenterLocation() {
-    try {
-      const location = await getCurrentLocation();
-      setCenter(location);
-      setZoom(DEFAULT_MAP_ZOOM);
-    } catch (error) {
+    const location = await locateUser();
+    if (location == null) {
       toast.error("Nie udało się pobrać lokalizacji");
-      console.error("Error getting location:", error);
-    } finally {
-      setIsLoading(false);
     }
   }
 
@@ -30,9 +23,10 @@ export function NavCenterLocation() {
       variant="outline"
       size="icon"
       onClick={handleCenterLocation}
+      disabled={isLocating}
       tooltip="Wycentruj mapę"
     >
-      <LocateFixed />
+      {isLocating ? <Spinner /> : <LocateFixed />}
     </Button>
   );
 }

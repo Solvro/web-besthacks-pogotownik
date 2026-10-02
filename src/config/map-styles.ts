@@ -1,5 +1,40 @@
+const DECLUTTER = [
+  { featureType: "poi.business", stylers: [{ visibility: "off" }] },
+  { featureType: "poi.attraction", stylers: [{ visibility: "off" }] },
+  { featureType: "poi.place_of_worship", stylers: [{ visibility: "off" }] },
+  {
+    featureType: "transit",
+    elementType: "labels.icon",
+    stylers: [{ visibility: "off" }],
+  },
+];
+
 export const MAP_STYLES = {
+  light: [
+    ...DECLUTTER,
+    {
+      featureType: "poi",
+      elementType: "labels.icon",
+      stylers: [{ saturation: -100 }, { lightness: 20 }],
+    },
+    {
+      featureType: "road",
+      elementType: "labels.icon",
+      stylers: [{ visibility: "off" }],
+    },
+    {
+      featureType: "water",
+      elementType: "geometry",
+      stylers: [{ color: "#c8dcf0" }],
+    },
+    {
+      featureType: "landscape.natural",
+      elementType: "geometry",
+      stylers: [{ color: "#f1f3ef" }],
+    },
+  ],
   dark: [
+    ...DECLUTTER,
     { elementType: "geometry", stylers: [{ color: "#192537" }] },
     { elementType: "labels.text.stroke", stylers: [{ color: "#242f3e" }] },
     { elementType: "labels.text.fill", stylers: [{ color: "#bcbfc5" }] },

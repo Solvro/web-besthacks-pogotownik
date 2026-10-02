@@ -45,3 +45,30 @@ export function saveEnabledLayersToCookie(enabledLayers: EnabledLayers): void {
     console.error("Failed to save enabled layers to cookie:", error);
   }
 }
+
+const enabledLayersListeners = new Set<() => void>();
+let enabledLayersSnapshot: EnabledLayers | null = null;
+
+/** External store backed by the cookie, so SSR renders the defaults without a hydration mismatch. */
+export const enabledLayersStore = {
+  subscribe: (listener: () => void) => {
+    enabledLayersListeners.add(listener);
+    return () => {
+      enabledLayersListeners.delete(listener);
+    };
+  },
+  getSnapshot: (): EnabledLayers => {
+    enabledLayersSnapshot ??= getEnabledLayersFromCookie();
+    return enabledLayersSnapshot;
+  },
+  getServerSnapshot: (): EnabledLayers => {
+    return DEFAULT_ENABLED_LAYERS;
+  },
+  set: (enabledLayers: EnabledLayers) => {
+    enabledLayersSnapshot = enabledLayers;
+    saveEnabledLayersToCookie(enabledLayers);
+    for (const listener of enabledLayersListeners) {
+      listener();
+    }
+  },
+};

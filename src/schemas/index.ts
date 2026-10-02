@@ -14,10 +14,11 @@ export const reportSchema = z.object({
 
 /** Zod schema for validating enabled layers from cookies */
 export const EnabledLayersSchema = z.object({
-  [Layer.Smog]: z.boolean(),
-  [Layer.Fires]: z.boolean(),
-  [Layer.Floods]: z.boolean(),
-  [Layer.Shelters]: z.boolean(),
-  [Layer.AEDs]: z.boolean(),
-  [Layer.Reports]: z.boolean(),
+  [Layer.Smog]: z.boolean().default(false),
+  [Layer.Fires]: z.boolean().default(false),
+  [Layer.Floods]: z.boolean().default(false),
+  [Layer.Shelters]: z.boolean().default(false),
+  [Layer.AEDs]: z.boolean().default(false),
+  [Layer.Reports]: z.boolean().default(false),
+  [Layer.Drones]: z.boolean().default(false),
 });

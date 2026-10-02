@@ -141,7 +141,7 @@ export interface SanitizedAirQualityMeasuringStation {
 }
 
 interface IndexMetadata {
-  calculatedAt: Date | null;
+  calculatedAt: string | null;
   value: number | null;
   categoryName: string | null;
 }

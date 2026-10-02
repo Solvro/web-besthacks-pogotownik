@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -39,7 +40,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { reportEventType } from "@/config/constants";
+import { layerQueryKey } from "@/hooks/use-layer-data";
 import { useMap } from "@/hooks/use-map";
+import { Layer } from "@/lib/enums";
 import { addReport } from "@/lib/services/reports";
 import { reportSchema } from "@/schemas";
 import type { ReportFormValues } from "@/types/forms";
@@ -50,7 +53,8 @@ export function ReportDialog({ trigger }: { trigger: ReactNode }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
 
-  const { refetch, center, zoom } = useMap();
+  const { center, zoom } = useMap();
+  const queryClient = useQueryClient();
 
   const form = useForm<z.infer<typeof reportSchema>>({
     resolver: zodResolver(reportSchema),
@@ -64,7 +68,9 @@ export function ReportDialog({ trigger }: { trigger: ReactNode }) {
 
   async function handleSubmit(data: ReportFormValues) {
     const result = await addReport(data);
-    await refetch();
+    await queryClient.invalidateQueries({
+      queryKey: layerQueryKey(Layer.Reports),
+    });
     return result;
   }
 

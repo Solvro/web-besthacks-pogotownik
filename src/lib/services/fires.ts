@@ -1,98 +1,77 @@
-"use server";
-
-import { SERVICE_CONFIG } from "@/config/constants";
-import type { Coordinates, LayerLocation } from "@/types/app";
+import { POLAND_BOUNDS, SERVICE_CONFIG } from "@/config/constants";
+import { env } from "@/env";
+import type { LayerFetchFunction } from "@/types/app";
+import type { FireConfidence, FiresData } from "@/types/fires";
 
 import { fetchQuery } from "../api";
 import { Layer } from "../enums";
-import { parseFireCSV } from "../helpers/csv";
-import { getClosestPoints } from "../helpers/geography";
+import { parseCSV } from "../helpers/csv";
 
-export async function fetchFireData() {
-  const key = process.env.NASA_FIRMS_MAP_KEY ?? "";
+const CONFIDENCE: Record<string, FireConfidence | undefined> = {
+  l: "low",
+  n: "nominal",
+  h: "high",
+};
 
-  // approx poland borders
-  const dataSource = "VIIRS_NOAA20_NRT";
-  const areaBorders = {
-    west: "12",
-    south: "49",
-    east: "24.5",
-    north: "55.9",
-  };
-  const queryArea = SERVICE_CONFIG[Layer.Fires].restrictQueryAreaToPoland
-    ? [
-        areaBorders.west,
-        areaBorders.south,
-        areaBorders.east,
-        areaBorders.north,
-      ].join(",")
-    : "world";
-  const rangeDays = 10;
-  const currentDate = new Date().toISOString().split("T")[0];
+/** Fire radiative power thresholds (MW) for the medium and high intensity levels. */
+const FRP_THRESHOLDS = [5, 20];
 
-  const url = [
-    SERVICE_CONFIG[Layer.Fires].satelliteDataUrl,
-    key,
-    dataSource,
-    queryArea,
-    String(rangeDays),
-    currentDate,
-  ].join("/");
-  const data = await fetchQuery<string>(
-    url,
-    {
-      next: {
-        revalidate: 7 * 24 * 60 * 60, // 1 week
-      },
-    },
+function parseAcquisitionTime(date: string, time: string) {
+  const padded = time.padStart(4, "0");
+  return new Date(
+    `${date}T${padded.slice(0, 2)}:${padded.slice(2)}:00Z`,
+  ).toISOString();
+}
+
+export const getFireReports: LayerFetchFunction<Layer.Fires> = async () => {
+  const { satelliteDataUrl, source, dayRange } = SERVICE_CONFIG[Layer.Fires];
+  const area = [
+    POLAND_BOUNDS.west,
+    POLAND_BOUNDS.south,
+    POLAND_BOUNDS.east,
+    POLAND_BOUNDS.north,
+  ].join(",");
+
+  const csv = await fetchQuery<string>(
+    [
+      satelliteDataUrl,
+      env.NASA_FIRMS_MAP_KEY,
+      source,
+      area,
+      String(dayRange),
+    ].join("/"),
+    { next: { revalidate: 60 * 60 } },
     false,
   );
 
-  const parsedCsv = parseFireCSV(data);
-
-  const fireReports = [];
-
-  for (const item of parsedCsv) {
-    const frp = item.frp as number;
-    const minFRP = 0;
-    const maxFRP = 10;
-
-    let intensity = 1 + ((frp - minFRP) * (5 - 1)) / (maxFRP - minFRP);
-    intensity = Math.round(Math.max(1, Math.min(5, intensity)));
-
-    fireReports.push({
-      lat: item.latitude as number,
-      lng: item.longitude as number,
-      intensity,
-      reportedAt: new Date(item.acq_date as string),
-      // bright_ti4: item.bright_ti4 as number,
-      // scan: item.scan as number,
-      // track: item.track as number,
-      // acq_date: ,
-      // acq_time: item.acq_time as number,
-      // satellite: item.satellite as string,
-      // instrument: item.instrument as string,
-      // confidence: item.confidence as string,
-      // version: item.version as string,
-      // bright_ti5: item.bright_ti5 as number,
-      // frp: item.frp as number,
-      // daynight: item.daynight as string,
-    });
+  if (!csv.startsWith("latitude")) {
+    throw new Error(`Unexpected FIRMS response: ${csv.slice(0, 200)}`);
   }
-  return fireReports;
-}
 
-export async function getFireReports(
-  point: Coordinates,
-): Promise<LayerLocation<Layer.Fires>[]> {
-  const reports = await fetchFireData();
-  const closestReport = getClosestPoints(point, reports);
-  return closestReport.map((report) => ({
-    lat: report.lat,
-    lng: report.lng,
-    meta: {
-      intensity: report.intensity,
-      reportedAt: report.reportedAt,
-    },
-  }));
-}
+  const points = parseCSV(csv).flatMap((row) => {
+    const confidence = CONFIDENCE[row.confidence] ?? "nominal";
+    if (confidence === "low") {
+      return [];
+    }
+    const frp = Number.parseFloat(row.frp);
+    const meta: FiresData = {
+      intensity: (1 +
+        FRP_THRESHOLDS.filter((threshold) => frp >= threshold)
+          .length) as FiresData["intensity"],
+      frp,
+      confidence,
+      satellite: row.satellite,
+      isDaytime: row.daynight === "D",
+      detectedAt: parseAcquisitionTime(row.acq_date, row.acq_time),
+    };
+    return [
+      {
+        lat: Number.parseFloat(row.latitude),
+        lng: Number.parseFloat(row.longitude),
+        meta,
+      },
+    ];
+  });
+
+  return { points, clusters: [] };
+};

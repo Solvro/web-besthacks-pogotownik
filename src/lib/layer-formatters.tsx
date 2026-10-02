@@ -1,290 +1,376 @@
+import { Bomb, Plane, Radar, Rocket } from "lucide-react";
 import Link from "next/link";
 
-import {
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { USER_REPORT_ICONS } from "@/config/icons";
-import type { IconElementType, LayerMetadata } from "@/types/app";
+import { SERVICE_CONFIG } from "@/config/constants";
+import { LAYER_ICONS, USER_REPORT_ICONS } from "@/config/icons";
+import type {
+  IconElementType,
+  LabelledLayerLocation,
+  LayerMetadata,
+} from "@/types/app";
+import type { ThreatType } from "@/types/drones";
 import type { SynchronousReactNode } from "@/types/helpers";
+import type { ShelterAvailability } from "@/types/shelters";
 import { getReportLabel } from "@/utils/get-report-label";
 
 import { Layer } from "./enums";
-import { conjugateNumeric } from "./helpers/polish";
-import { cn } from "./utils";
 
-const formatNullableString = (field: string | null | undefined) =>
-  field == null || field.trim() === "" ? (
-    <span className="text-foreground/50 italic">brak danych</span>
-  ) : (
-    field
-  );
+export interface LayerPresentation {
+  color: string;
+  icon: IconElementType;
+  title: string;
+  subtitle?: string | null;
+  status?: string;
+  details: { label: string; value: SynchronousReactNode }[];
+  note?: SynchronousReactNode;
+  /** Direction of travel in degrees, drawn as an arrow around the marker. */
+  heading?: number | null;
+  pulse?: boolean;
+  dimmed?: boolean;
+  navigable?: boolean;
+}
 
-const formatNullableDate = (date: Date | string | null | undefined) =>
-  date == null ? (
-    formatNullableString(date)
-  ) : (
-    <span className="text-foreground/50">
-      {new Date(date).toLocaleString()}
-    </span>
-  );
+export interface LegendEntry {
+  color: string;
+  icon: IconElementType;
+  label: string;
+}
 
-const getShelterColor = (meta: LayerMetadata[Layer.Shelters]) => ({
-  "border-green-600 bg-green-100/50 text-green-500":
-    meta.buildingType.includes("[3]"),
-  "border-blue-600 bg-blue-100/50 text-blue-500":
-    meta.buildingType.includes("[2]"),
-  "border-red-600 bg-red-100/50 text-red-500":
-    meta.buildingType.includes("[1]"),
-});
+const MISSING = (
+  <span className="text-muted-foreground italic">brak danych</span>
+);
 
-const getFireColor = (meta: LayerMetadata[Layer.Fires]) => ({
-  "border-yellow-400 bg-yellow-100/50 text-yellow-500": meta.intensity === 1,
-  "border-orange-600 bg-orange-100/50 text-orange-500": meta.intensity === 2,
-  "border-red-700 bg-red-100/50 text-red-500": meta.intensity >= 3,
-});
+const formatDate = (date: string | null | undefined) =>
+  date == null
+    ? MISSING
+    : new Date(date).toLocaleString("pl-PL", {
+        day: "numeric",
+        month: "long",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
 
-const getFloodsColor = (meta: LayerMetadata[Layer.Floods]) => ({
-  "border-blue-400 bg-blue-100/50 text-blue-400": meta.warningLevel === 1,
-  "border-blue-600 bg-blue-100/50 text-blue-600": meta.warningLevel === 2,
-  "border-blue-700 bg-blue-100/50 text-blue-700": meta.warningLevel >= 3,
-});
+const formatOptional = (value: string | null | undefined) =>
+  value == null || value.trim() === "" ? MISSING : value;
 
-const getAirQualityColor = (meta: LayerMetadata[Layer.Smog]) => ({
-  "border-green-400 bg-green-100/50 text-green-500":
-    meta.airQuality.overallValue < 1,
-  "border-yellow-600 bg-yellow-100/50 text-yellow-500":
-    meta.airQuality.overallValue >= 1 && meta.airQuality.overallValue < 2,
-  "border-orange-700 bg-orange-100/50 text-orange-500":
-    meta.airQuality.overallValue >= 2 && meta.airQuality.overallValue < 3,
-  "border-red-700 bg-red-100/50 text-red-500":
-    meta.airQuality.overallValue >= 3 && meta.airQuality.overallValue < 4,
-  "border-purple-700 bg-purple-100/50 text-purple-500":
-    meta.airQuality.overallValue >= 4,
-});
+const SHELTER_AVAILABILITY: Record<
+  ShelterAvailability,
+  { color: string; label: string }
+> = {
+  always: { color: "#059669", label: "Dostępny całodobowo" },
+  scheduled: { color: "#d97706", label: "Dostępny w określonych godzinach" },
+  on_demand: { color: "#475569", label: "Udostępniany na żądanie" },
+};
+
+const AIR_QUALITY_COLORS = [
+  "#16a34a",
+  "#65a30d",
+  "#ca8a04",
+  "#ea580c",
+  "#dc2626",
+  "#7e22ce",
+];
+const AIR_QUALITY_LABELS = [
+  "Bardzo dobra",
+  "Dobra",
+  "Umiarkowana",
+  "Dostateczna",
+  "Zła",
+  "Bardzo zła",
+];
+
+const FIRE_LEVELS = [
+  { color: "#f59e0b", label: "Niska moc (< 5 MW)" },
+  { color: "#ea580c", label: "Średnia moc (5–20 MW)" },
+  { color: "#b91c1c", label: "Wysoka moc (> 20 MW)" },
+];
+
+const FLOOD_LEVELS = [
+  { color: "#2563eb", label: "Przekroczony stan ostrzegawczy" },
+  { color: "#dc2626", label: "Przekroczony stan alarmowy" },
+];
+
+const THREATS: Record<
+  ThreatType,
+  { label: string; color: string; icon: IconElementType }
+> = {
+  uav: {
+    label: "Dron uderzeniowy",
+    color: "#b91c1c",
+    icon: LAYER_ICONS[Layer.Drones].icon,
+  },
+  fpv: {
+    label: "Dron FPV",
+    color: "#b91c1c",
+    icon: LAYER_ICONS[Layer.Drones].icon,
+  },
+  recon: { label: "Dron rozpoznawczy", color: "#0369a1", icon: Radar },
+  missile: { label: "Pocisk manewrujący", color: "#9f1239", icon: Rocket },
+  ballistic: { label: "Pocisk balistyczny", color: "#701a75", icon: Rocket },
+  kab: { label: "Bomba szybująca (KAB)", color: "#9a3412", icon: Bomb },
+  mig31k: { label: "Lotnictwo (MiG-31K)", color: "#6d28d9", icon: Plane },
+  unknown: {
+    label: "Niezidentyfikowany obiekt",
+    color: "#52525b",
+    icon: LAYER_ICONS[Layer.Drones].icon,
+  },
+};
+const ADVISORY_COLOR = "#64748b";
+
+const CONFIDENCE_LABELS = { low: "niska", medium: "średnia", high: "wysoka" };
 
 export const LAYER_FORMATTERS: {
-  [L in Layer]: (
-    icon: IconElementType,
-    meta: LayerMetadata[L],
-  ) => {
-    marker: SynchronousReactNode;
-    dialog: SynchronousReactNode;
-  };
+  [L in Layer]: (meta: LayerMetadata[L]) => LayerPresentation;
 } = {
-  [Layer.Smog]: (Icon, meta) => ({
-    marker: (
-      <div
-        className={cn(
-          "flex size-6 items-center justify-center rounded-full border backdrop-blur-md",
-          getAirQualityColor(meta),
-          "dark:bg-background/30",
-        )}
-      >
-        <Icon className="size-4" />
-      </div>
-    ),
-    dialog: (
-      <>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Icon className={cn(getAirQualityColor(meta), "bg-transparent")} />{" "}
-            Stacja badawcza #{meta.station.id}
-          </DialogTitle>
-          <DialogDescription>
-            {meta.station.address.street}, {meta.station.address.city}, woj.{" "}
-            {meta.station.address.province.toLowerCase()}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-1">
-          <div>Jakość powietrza: {meta.airQuality.overallCategoryName}</div>
-          <div>
-            Wartość wskaźnika NO<span>2</span>:{" "}
-            {formatNullableString(meta.airQuality.no2.categoryName)}
-          </div>
-          <div>
-            Wartość wskaźnika SO<span>2</span>:{" "}
-            {formatNullableString(meta.airQuality.so2.categoryName)}
-          </div>
-          <div>
-            Wartość wskaźnika PM10:{" "}
-            {formatNullableString(meta.airQuality.pm10.categoryName)}
-          </div>
-          <div>
-            Wartość wskaźnika PM25:{" "}
-            {formatNullableString(meta.airQuality.pm25.categoryName)}
-          </div>
-          <div>
-            Wartość wskaźnika O<span>3</span>:{" "}
-            {formatNullableString(meta.airQuality.o3.categoryName)}
-          </div>
-        </div>
-        {meta.airQuality.calculatedAt == null ? null : (
-          <div>
-            Data wykonania pomiarów:{" "}
-            {formatNullableDate(meta.airQuality.calculatedAt)}
-          </div>
-        )}
-      </>
-    ),
-  }),
-  [Layer.Fires]: (Icon, meta) => ({
-    marker: (
-      <div
-        className={cn(
-          "flex size-6 items-center justify-center rounded-full border backdrop-blur-md",
-          getFireColor(meta),
-          "dark:bg-background/30",
-        )}
-      >
-        <Icon className={"size-4"} />
-      </div>
-    ),
-    dialog: (
-      <>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Icon className={cn(getFireColor(meta), "bg-transparent")} /> Pożar
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-1">
-          <div>Wielkość pożaru: {meta.intensity}</div>
-          <div>Zgłoszono: {formatNullableDate(meta.reportedAt)}</div>
-        </div>
-      </>
-    ),
-  }),
-  [Layer.Floods]: (Icon, meta) => ({
-    marker: (
-      <div
-        className={cn(
-          "flex size-6 items-center justify-center rounded-full border backdrop-blur-md",
-          getFloodsColor(meta),
-          "dark:bg-background/30",
-        )}
-      >
-        <Icon className={"size-4"} />
-      </div>
-    ),
-    dialog: (
-      <>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Icon className={cn(getFloodsColor(meta), "bg-transparent")} />{" "}
-            Poziom wody
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-1">
-          <div>Stopień zagrożenia: {meta.warningLevel}</div>
-          {meta.reportedAt == null ? null : (
-            <div>Data zgłoszenia: {formatNullableDate(meta.reportedAt)}</div>
-          )}
-        </div>
-      </>
-    ),
-  }),
-  [Layer.Shelters]: (Icon, meta) => ({
-    marker: (
-      <div
-        className={cn(
-          "flex size-6 items-center justify-center rounded-full border backdrop-blur-md",
-          getShelterColor(meta),
-          "dark:bg-background/30",
-        )}
-      >
-        <Icon className={"size-4"} />
-      </div>
-    ),
-    dialog: (
-      <>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Icon className={cn(getShelterColor(meta), "bg-transparent")} />{" "}
-            Schron #{meta.id}
-          </DialogTitle>
-          <DialogDescription>
-            Rodzaj schronu: {meta.buildingType}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-1">
-          <div>
-            Pojemność:{" "}
-            {conjugateNumeric(meta.capacity, "os", "oba", "oby", "ób")}
-          </div>
-          {meta.address == null ? null : (
-            <div className="flex items-center gap-2">
-              Adres: <address>{meta.address}</address>
-            </div>
-          )}
-          <div>Przeznaczenie: {meta.purpose}</div>
-          <div>Źródło: {meta.type}</div>
-        </div>
-      </>
-    ),
-  }),
-  [Layer.AEDs]: (Icon, meta) => ({
-    marker: (
-      <div className="dark:bg-background/30 flex size-6 items-center justify-center rounded-full border border-rose-600 bg-rose-100/50 backdrop-blur-md">
-        <Icon className={cn("size-4 text-rose-500")} />
-      </div>
-    ),
-    dialog: (
-      <>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Icon className="text-rose-500" /> Defibrylator
-          </DialogTitle>
-          <DialogDescription>{meta.defibrillatorLocation}</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-1">
-          <div>
-            Dostęp: {meta.access === "private" ? "prywatny" : "publiczny"}
-          </div>
-          <div>
-            Lokalizacja:{" "}
-            {meta.level == null || meta.level === "0"
-              ? "Parter"
-              : `Poziom ${meta.level}`}
-            , {meta.indoor === "yes" ? "w środku" : "na zewnątrz"}
-          </div>
-          {meta.openingHours == null ? null : (
-            <div>Godziny otwarcia: {meta.openingHours}</div>
-          )}
-          {meta.emergencyPhone == null ? null : (
-            <div>
-              Telefon kontaktowy:{" "}
-              <Link href={`tel:${meta.emergencyPhone}`}>
-                {meta.emergencyPhone}
-              </Link>
-            </div>
-          )}
-        </div>
-      </>
-    ),
-  }),
-  [Layer.Reports]: (DefaultIcon, meta) => {
-    const Icon = USER_REPORT_ICONS[meta.reportEventType] ?? DefaultIcon;
+  [Layer.Shelters]: (meta) => {
+    const availability = SHELTER_AVAILABILITY[meta.availability];
     return {
-      marker: (
-        <div className="dark:bg-background/30 flex size-6 items-center justify-center rounded-full border border-purple-600 bg-purple-100/50 backdrop-blur-md">
-          <Icon className={cn("size-4 text-purple-500")} />
-        </div>
-      ),
-      dialog: (
+      color: availability.color,
+      icon: LAYER_ICONS[Layer.Shelters].icon,
+      title: "Punkt schronienia",
+      subtitle: meta.address,
+      status: availability.label,
+      details: [
+        { label: "Gmina", value: formatOptional(meta.commune) },
+        { label: "Powiat", value: formatOptional(meta.county) },
+        { label: "Województwo", value: formatOptional(meta.voivodeship) },
+        { label: "Identyfikator", value: meta.id },
+      ],
+      note: (
         <>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Icon className={cn("text-purple-500")} />
-              Zgłoszenie użytkownika
-            </DialogTitle>
-            <DialogDescription>
-              Rodzaj zgłoszenia: {getReportLabel(meta.reportEventType)}
-            </DialogDescription>
-          </DialogHeader>
-          <div>Opis zgłoszenia: {formatNullableString(meta.description)}</div>
+          Źródło: Komenda Główna PSP,{" "}
+          <a
+            href={SERVICE_CONFIG[Layer.Shelters].sourceUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2"
+          >
+            gdziesieukryc.pl
+          </a>
         </>
       ),
+      navigable: true,
     };
   },
+  [Layer.Drones]: (meta) => {
+    const threat = THREATS[meta.type];
+    return {
+      color: meta.advisory ? ADVISORY_COLOR : threat.color,
+      icon: threat.icon,
+      title: threat.label,
+      subtitle: [meta.locality, meta.region].filter(Boolean).join(", "),
+      status: meta.advisory
+        ? "Obserwacja – bez alarmu"
+        : meta.stale
+          ? "Brak świeżych potwierdzeń"
+          : "Aktywne zagrożenie",
+      details: [
+        ...(meta.groupSize == null
+          ? []
+          : [{ label: "Liczba obiektów", value: meta.groupSize }]),
+        ...(meta.heading == null
+          ? []
+          : [{ label: "Kurs", value: `${String(Math.round(meta.heading))}°` }]),
+        ...(meta.speedKmh == null
+          ? []
+          : [
+              {
+                label: "Prędkość",
+                value: `${String(Math.round(meta.speedKmh))} km/h`,
+              },
+            ]),
+        {
+          label: "Pewność",
+          value: `${CONFIDENCE_LABELS[meta.confidence]} (źródła: ${String(meta.sourceCount)})`,
+        },
+        { label: "Aktualizacja", value: formatDate(meta.updatedAt) },
+      ],
+      note: (
+        <>
+          Dane:{" "}
+          <a
+            href={SERVICE_CONFIG[Layer.Drones].sourceUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2"
+          >
+            Карта повітряних тривог — NEPTUN
+          </a>
+          . To agregator OSINT, a nie oficjalny system ostrzegania. W Polsce
+          kieruj się alertami RCB i komunikatami służb.
+        </>
+      ),
+      heading: meta.heading,
+      pulse: !meta.advisory && !meta.stale,
+      dimmed: meta.stale,
+    };
+  },
+  [Layer.Smog]: (meta) => {
+    const value = Math.max(
+      0,
+      Math.min(5, Math.round(meta.airQuality.overallValue)),
+    );
+    const subIndexes = [
+      { label: "PM10", index: meta.airQuality.pm10 },
+      { label: "PM2,5", index: meta.airQuality.pm25 },
+      { label: "NO₂", index: meta.airQuality.no2 },
+      { label: "SO₂", index: meta.airQuality.so2 },
+      { label: "O₃", index: meta.airQuality.o3 },
+    ].filter(({ index }) => index.categoryName != null);
+    return {
+      color: AIR_QUALITY_COLORS[value],
+      icon: LAYER_ICONS[Layer.Smog].icon,
+      title: meta.station.name,
+      subtitle: [meta.station.address.street, meta.station.address.city]
+        .filter(Boolean)
+        .join(", "),
+      status: `Jakość powietrza: ${(meta.airQuality.categoryName ?? AIR_QUALITY_LABELS[value]).toLowerCase()}`,
+      details: [
+        ...subIndexes.map(({ label, index }) => ({
+          label,
+          value: index.categoryName,
+        })),
+        { label: "Pomiar", value: formatDate(meta.airQuality.calculatedAt) },
+      ],
+      note: "Źródło: Główny Inspektorat Ochrony Środowiska",
+    };
+  },
+  [Layer.Fires]: (meta) => {
+    const level = FIRE_LEVELS[meta.intensity - 1];
+    return {
+      color: level.color,
+      icon: LAYER_ICONS[Layer.Fires].icon,
+      title: "Pożar wykryty z satelity",
+      status: level.label,
+      details: [
+        { label: "Wykryto", value: formatDate(meta.detectedAt) },
+        { label: "Moc promieniowania", value: `${meta.frp.toFixed(1)} MW` },
+        {
+          label: "Pewność detekcji",
+          value: meta.confidence === "high" ? "wysoka" : "standardowa",
+        },
+        { label: "Pora", value: meta.isDaytime ? "dzień" : "noc" },
+      ],
+      note: "Źródło: NASA FIRMS (VIIRS). Detekcje mogą obejmować także źródła przemysłowe.",
+    };
+  },
+  [Layer.Floods]: (meta) => {
+    const level = FLOOD_LEVELS[meta.warningLevel - 1];
+    return {
+      color: level.color,
+      icon: LAYER_ICONS[Layer.Floods].icon,
+      title: meta.station,
+      subtitle: `rzeka ${meta.river}`,
+      status: level.label,
+      details: [
+        { label: "Stan wody", value: `${String(meta.waterLevel)} cm` },
+        {
+          label: "Stan ostrzegawczy",
+          value: `${String(meta.warningThreshold)} cm`,
+        },
+        { label: "Stan alarmowy", value: `${String(meta.alarmThreshold)} cm` },
+        { label: "Pomiar", value: formatDate(meta.measuredAt) },
+      ],
+      note: "Źródło: IMGW-PIB",
+    };
+  },
+  [Layer.AEDs]: (meta) => ({
+    color: LAYER_ICONS[Layer.AEDs].color,
+    icon: LAYER_ICONS[Layer.AEDs].icon,
+    title: "Defibrylator AED",
+    subtitle: meta.defibrillatorLocation,
+    status: meta.access === "private" ? "Dostęp prywatny" : "Dostęp publiczny",
+    details: [
+      {
+        label: "Lokalizacja",
+        value: `${meta.level == null || meta.level === "0" ? "parter" : `poziom ${meta.level}`}, ${meta.indoor === "yes" ? "wewnątrz" : "na zewnątrz"}`,
+      },
+      ...(meta.openingHours == null
+        ? []
+        : [{ label: "Godziny otwarcia", value: meta.openingHours }]),
+      ...(meta.emergencyPhone == null
+        ? []
+        : [
+            {
+              label: "Telefon",
+              value: (
+                <Link
+                  href={`tel:${meta.emergencyPhone}`}
+                  className="underline underline-offset-2"
+                >
+                  {meta.emergencyPhone}
+                </Link>
+              ),
+            },
+          ]),
+    ],
+    note: "Źródło: OpenStreetMap",
+    navigable: true,
+  }),
+  [Layer.Reports]: (meta) => ({
+    color: LAYER_ICONS[Layer.Reports].color,
+    icon:
+      USER_REPORT_ICONS[meta.reportEventType] ??
+      LAYER_ICONS[Layer.Reports].icon,
+    title: getReportLabel(meta.reportEventType) ?? "Zgłoszenie",
+    status: "Zgłoszenie użytkownika",
+    details: [{ label: "Opis", value: formatOptional(meta.description) }],
+    note: "Zgłoszenia nie są weryfikowane.",
+  }),
+};
+
+export const presentLocation = (location: LabelledLayerLocation<Layer>) =>
+  (
+    LAYER_FORMATTERS[location.layer] as (
+      meta: LayerMetadata[Layer],
+    ) => LayerPresentation
+  )(location.meta);
+
+export const LAYER_LEGENDS: Record<Layer, LegendEntry[]> = {
+  [Layer.Shelters]: Object.values(SHELTER_AVAILABILITY).map(
+    ({ color, label }) => ({
+      color,
+      label,
+      icon: LAYER_ICONS[Layer.Shelters].icon,
+    }),
+  ),
+  [Layer.Drones]: [
+    ...(["uav", "missile", "ballistic", "kab", "mig31k"] as const).map(
+      (type) => THREATS[type],
+    ),
+    {
+      color: ADVISORY_COLOR,
+      label: "Obserwacja bez alarmu",
+      icon: LAYER_ICONS[Layer.Drones].icon,
+    },
+  ],
+  [Layer.Smog]: AIR_QUALITY_COLORS.map((color, index) => ({
+    color,
+    label: AIR_QUALITY_LABELS[index],
+    icon: LAYER_ICONS[Layer.Smog].icon,
+  })),
+  [Layer.Fires]: FIRE_LEVELS.map(({ color, label }) => ({
+    color,
+    label,
+    icon: LAYER_ICONS[Layer.Fires].icon,
+  })),
+  [Layer.Floods]: FLOOD_LEVELS.map(({ color, label }) => ({
+    color,
+    label,
+    icon: LAYER_ICONS[Layer.Floods].icon,
+  })),
+  [Layer.AEDs]: [
+    {
+      color: LAYER_ICONS[Layer.AEDs].color,
+      label: "Defibrylator AED",
+      icon: LAYER_ICONS[Layer.AEDs].icon,
+    },
+  ],
+  [Layer.Reports]: (["drone", "no_energy", "protest", "other"] as const).map(
+    (type) => ({
+      color: LAYER_ICONS[Layer.Reports].color,
+      label: getReportLabel(type) ?? type,
+      icon: USER_REPORT_ICONS[type] ?? LAYER_ICONS[Layer.Reports].icon,
+    }),
+  ),
 };

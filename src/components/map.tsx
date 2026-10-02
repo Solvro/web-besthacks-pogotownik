@@ -1,211 +1,192 @@
 "use client";
 
 import GoogleMapReact from "google-map-react";
+import { AlertTriangle, Info } from "lucide-react";
 import { useTheme } from "next-themes";
-import { useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 
-import {
-  DEFAULT_MAP_ZOOM,
-  MAX_MAP_ZOOM,
-  SKS_COORDINATES,
-} from "@/config/constants";
-import { LAYER_ICONS } from "@/config/icons";
+import { MAX_MAP_ZOOM, SERVICE_CONFIG } from "@/config/constants";
+import { LAYER_CONFIG } from "@/config/layers";
 import { MAP_STYLES } from "@/config/map-styles";
 import { env } from "@/env";
 import { useClustering } from "@/hooks/use-clustering";
+import { useLayerData } from "@/hooks/use-layer-data";
 import { useMap } from "@/hooks/use-map";
-import type { Layer } from "@/lib/enums";
-import { calculateDistance } from "@/lib/helpers/geography";
-import { getCurrentLocation } from "@/lib/helpers/geolocation";
-import { LAYER_FORMATTERS } from "@/lib/layer-formatters";
-import { cn } from "@/lib/utils";
-import type { LabelledMetadata } from "@/types/app";
+import type { MapHandle } from "@/hooks/use-map";
+import { Layer } from "@/lib/enums";
+import type { LabelledLayerLocation } from "@/types/app";
 
 import { ClusterMarker } from "./cluster-marker";
-import { Button } from "./ui/button";
-import { Dialog, DialogClose, DialogContent, DialogFooter } from "./ui/dialog";
+import { LocationDetailsDialog } from "./location-details";
+import { Marker, UserLocationMarker } from "./marker";
 import { Spinner } from "./ui/spinner";
 
-function LayerDialog<T extends Layer>({
-  dialogData,
+function StatusPill({
+  tone = "default",
+  children,
 }: {
-  dialogData: LabelledMetadata<T> | null;
+  tone?: "default" | "warning";
+  children: ReactNode;
 }) {
-  if (dialogData == null) {
-    return null;
-  }
-  const { icon } = LAYER_ICONS[dialogData.layer];
-  const formatter = LAYER_FORMATTERS[dialogData.layer];
-  const { dialog } = formatter(icon, dialogData.metadata);
-  return dialog;
+  return (
+    <div
+      className={
+        tone === "warning"
+          ? "pointer-events-auto flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-50/90 px-3 py-1.5 text-xs font-medium text-amber-900 shadow-sm backdrop-blur-md dark:bg-amber-950/80 dark:text-amber-100"
+          : "bg-background/85 text-foreground pointer-events-auto flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium shadow-sm backdrop-blur-md"
+      }
+    >
+      {children}
+    </div>
+  );
 }
 
 export function LayersMap() {
   const {
     center,
-    setCenter,
     zoom,
-    setZoom,
-    bounds,
-    setBounds,
-    setDistance,
-    openDialog,
-    setOpenDialog,
-    dialogData,
-    isLoading,
-    setIsLoading,
-    locations,
+    viewport,
+    setViewport,
+    registerMap,
+    flyTo,
+    enabledLayers,
+    userLocation,
+    isLocating,
+    locateUser,
   } = useMap();
   const { resolvedTheme } = useTheme();
+  const [selected, setSelected] = useState<LabelledLayerLocation<Layer> | null>(
+    null,
+  );
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
-  const { clusters, supercluster } = useClustering(locations, zoom, bounds, {
-    radius: zoom < 12 ? 50 : 30,
-    maxZoom: 16,
-  });
+  const { points, clusters, isFetching, failedLayers, emptyLayers } =
+    useLayerData(enabledLayers, viewport);
+  const items = useClustering(points, clusters, zoom, viewport?.bounds ?? null);
 
-  useEffect(() => {
-    async function centerMap() {
-      setIsLoading(true);
-      try {
-        const location = await getCurrentLocation();
-        setCenter(location);
-      } catch (error) {
-        console.error("Error getting current location:", error);
-      } finally {
-        setIsLoading(false);
-      }
-    }
-    void centerMap();
-  }, [setCenter, setIsLoading]);
+  useEffect(
+    () => () => {
+      registerMap(null);
+    },
+    [registerMap],
+  );
+
+  const handleSelect = useCallback((location: LabelledLayerLocation<Layer>) => {
+    setSelected(location);
+    setDetailsOpen(true);
+  }, []);
+
+  const options = useCallback(
+    (maps: GoogleMapReact.Maps): GoogleMapReact.MapOptions => ({
+      fullscreenControl: false,
+      mapTypeControl: false,
+      streetViewControl: false,
+      clickableIcons: false,
+      gestureHandling: "greedy",
+      maxZoom: MAX_MAP_ZOOM,
+      zoomControlOptions: { position: maps.ControlPosition.RIGHT_BOTTOM },
+      styles: resolvedTheme === "dark" ? MAP_STYLES.dark : MAP_STYLES.light,
+    }),
+    [resolvedTheme],
+  );
+
+  const emptyNotice = useMemo(
+    () =>
+      emptyLayers.map((layer) =>
+        LAYER_CONFIG[layer].scope === "global"
+          ? `${layer}: brak aktywnych zgłoszeń`
+          : `${layer}: brak w tym obszarze`,
+      ),
+    [emptyLayers],
+  );
 
   return (
-    <div
-      className={cn(
-        "absolute inset-0 h-screen w-screen",
-        // google maps info window styles to support dark mode
-        "[&_.gm-style-iw]:!text-black [&_.gm-style-iw-c]:!text-black [&_.gm-style-iw-d]:!text-black [&_.gm-ui-hover-effect]:!opacity-70 [&_.gm-ui-hover-effect_img]:!brightness-0 [&_.gm-ui-hover-effect_span]:!bg-black [&_.gm-ui-hover-effect_svg]:!fill-black [&_.gm-ui-hover-effect_svg_path]:!fill-black [&_.gm-ui-hover-effect:hover]:!opacity-100",
-      )}
-    >
-      {isLoading ? (
-        <div className="fixed inset-0 z-10 m-auto size-fit">
-          <div className="bg-background/40 flex size-10 items-center justify-center rounded-full backdrop-blur-md">
-            <Spinner className="size-6 stroke-3 text-blue-800" />
-          </div>
-        </div>
+    <div className="absolute inset-0 h-dvh w-screen">
+      <div className="pointer-events-none fixed inset-x-0 top-28 z-10 flex flex-col items-center gap-2 px-4">
+        {isFetching || isLocating ? (
+          <StatusPill>
+            <Spinner className="size-3.5 text-blue-600" />
+            {isLocating ? "Ustalanie lokalizacji…" : "Wczytywanie danych…"}
+          </StatusPill>
+        ) : null}
+        {failedLayers.length > 0 ? (
+          <StatusPill tone="warning">
+            <AlertTriangle className="size-3.5" />
+            Nie udało się pobrać: {failedLayers.join(", ")}
+          </StatusPill>
+        ) : null}
+        {!isFetching && emptyNotice.length > 0 ? (
+          <StatusPill>
+            <Info className="text-muted-foreground size-3.5" />
+            {emptyNotice.join(" · ")}
+          </StatusPill>
+        ) : null}
+      </div>
+
+      {enabledLayers[Layer.Drones] ? (
+        <a
+          href={SERVICE_CONFIG[Layer.Drones].sourceUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="bg-background/85 text-muted-foreground hover:text-foreground fixed right-16 bottom-6 z-10 rounded-full border px-3 py-1.5 text-[11px] shadow-sm backdrop-blur-md transition-colors max-md:bottom-28"
+        >
+          Drony: dane OSINT{" "}
+          <span className="text-foreground font-medium">NEPTUN</span>
+        </a>
       ) : null}
+
       <GoogleMapReact
         bootstrapURLKeys={{ key: env.NEXT_PUBLIC_GOOGLE_MAPS_KEY }}
-        defaultCenter={SKS_COORDINATES}
-        defaultZoom={DEFAULT_MAP_ZOOM}
-        options={{
-          fullscreenControl: false,
-          styles: resolvedTheme === "dark" ? MAP_STYLES.dark : [],
-        }}
-        center={center}
-        onChange={(event_) => {
-          setCenter(event_.center);
-          setDistance(calculateDistance(event_.zoom));
-          setBounds({ nw: event_.bounds.nw, se: event_.bounds.se });
-        }}
-        onZoomAnimationEnd={(newZoom) => {
-          if (typeof newZoom !== "number") {
-            console.error(
-              "Unknown zoom argument type",
-              typeof newZoom,
-              newZoom,
-            );
+        defaultCenter={center}
+        defaultZoom={zoom}
+        options={options}
+        yesIWantToUseGoogleMapApiInternals
+        onGoogleApiLoaded={({ map }: { map: MapHandle }) => {
+          registerMap(map);
+          if (userLocation == null) {
+            void locateUser();
           }
-          setZoom(newZoom as number);
         }}
-        zoom={zoom}
+        onChange={({ center: newCenter, zoom: newZoom, bounds }) => {
+          setViewport({
+            center: newCenter,
+            zoom: newZoom,
+            bounds: { nw: bounds.nw, se: bounds.se },
+          });
+        }}
       >
-        {clusters.map((cluster) => {
-          const [lng, lat] = cluster.geometry.coordinates;
-          const { cluster: isCluster, point_count } = cluster.properties;
-
-          if (isCluster) {
-            return (
-              <ClusterMarker
-                key={`cluster-${String(cluster.id ?? `${String(lat)}-${String(lng)}`)}`}
-                lat={lat}
-                lng={lng}
-                pointCount={point_count ?? 0}
-                points={[]}
-                onClick={() => {
-                  if (cluster.id == null || typeof cluster.id !== "number") {
-                    console.error("Cluster has no ID");
-                    return;
-                  }
-                  const expansionZoom = Math.min(
-                    supercluster.getClusterExpansionZoom(cluster.id),
-                    MAX_MAP_ZOOM,
-                  );
-                  const clusterLeaves = supercluster.getLeaves(
-                    cluster.id,
-                    Infinity,
-                  );
-                  if (clusterLeaves.length === 0) {
-                    return;
-                  }
-                  const firstClusterCoordinates =
-                    clusterLeaves[0].geometry.coordinates;
-                  let [minLng, minLat] = firstClusterCoordinates;
-                  let [maxLng, maxLat] = firstClusterCoordinates;
-
-                  for (const leaf of clusterLeaves) {
-                    const [leafLng, leafLat] = leaf.geometry.coordinates;
-                    minLat = Math.min(minLat, leafLat);
-                    maxLat = Math.max(maxLat, leafLat);
-                    minLng = Math.min(minLng, leafLng);
-                    maxLng = Math.max(maxLng, leafLng);
-                  }
-
-                  const [centerLng, centerLat] = cluster.geometry.coordinates;
-                  setCenter({ lat: centerLat, lng: centerLng });
-                  setZoom(expansionZoom);
-
-                  // Update bounds and distance for the new zoom level
-                  setBounds({
-                    nw: { lat: maxLat, lng: minLng },
-                    se: { lat: minLat, lng: maxLng },
-                  });
-                  setDistance(calculateDistance(expansionZoom));
-                }}
-              />
-            );
-          }
-
-          const { layerLocation } = cluster.properties;
-          const uniqueId =
-            "id" in layerLocation.meta
-              ? layerLocation.meta.id
-              : `${String(lat)}-${String(lng)}`;
-
-          return (
+        {items.map((item) =>
+          item.kind === "cluster" ? (
             <ClusterMarker
-              key={`single-${layerLocation.layer}-${String(uniqueId)}`}
-              lat={lat}
-              lng={lng}
-              pointCount={1}
-              points={[
-                cluster as {
-                  properties: { layerLocation: typeof layerLocation };
-                },
-              ]}
+              key={item.key}
+              lat={item.lat}
+              lng={item.lng}
+              total={item.total}
+              counts={item.counts}
+              expansionZoom={item.expansionZoom}
+              onExpand={flyTo}
             />
-          );
-        })}
+          ) : (
+            <Marker
+              key={item.key}
+              lat={item.lat}
+              lng={item.lng}
+              location={item.location}
+              onSelect={handleSelect}
+            />
+          ),
+        )}
+        {userLocation == null ? null : (
+          <UserLocationMarker lat={userLocation.lat} lng={userLocation.lng} />
+        )}
       </GoogleMapReact>
-      <Dialog open={openDialog} onOpenChange={setOpenDialog}>
-        <DialogContent>
-          <LayerDialog dialogData={dialogData} />
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button>Ok</Button>
-            </DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+
+      <LocationDetailsDialog
+        location={selected}
+        open={detailsOpen}
+        onOpenChange={setDetailsOpen}
+      />
     </div>
   );
 }

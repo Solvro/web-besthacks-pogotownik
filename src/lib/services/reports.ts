@@ -19,5 +19,12 @@ export async function addReport(data: ReportFormValues) {
 
 export const getAllReports: LayerFetchFunction<Layer.Reports> = async () => {
   const reports = await db.select().from(reportsTable);
-  return reports.map(({ lat, lng, ...meta }) => ({ lat, lng, meta }));
+  return {
+    points: reports.map(({ id: _id, lat, lng, ...meta }) => ({
+      lat,
+      lng,
+      meta,
+    })),
+    clusters: [],
+  };
 };
