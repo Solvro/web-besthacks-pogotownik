@@ -17,4 +17,6 @@ pnpm db:migrate
 pnpm db:sync-shelters                # imports shelters from gdziesieukryc.pl (KG PSP)
 ```
 
-Set `DATABASE_URI=postgres://postgres:postgres@localhost:5434/postgres` in `.env.local`. In production, shelters re-sync automatically once a week.
+Set `DATABASE_URI=postgres://postgres:postgres@localhost:5434/postgres` in `.env.local`.
+
+On server start (`src/instrumentation.ts`) pending migrations are applied and shelters are synced in the background when empty or older than a week, so deployments need no extra steps.
