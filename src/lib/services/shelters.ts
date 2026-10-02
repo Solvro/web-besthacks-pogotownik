@@ -79,10 +79,7 @@ export async function syncShelters() {
 
 let pendingSync: Promise<unknown> | null = null;
 
-export async function syncSheltersIfStale() {
-  if (pendingSync != null) {
-    return pendingSync;
-  }
+async function syncIfStale() {
   const [{ lastSync }] = await db
     .select({ lastSync: max(sheltersTable.syncedAt) })
     .from(sheltersTable);
@@ -93,7 +90,12 @@ export async function syncSheltersIfStale() {
   ) {
     return;
   }
-  pendingSync = syncShelters()
+  await syncShelters();
+}
+
+/** Never rejects, so it is safe to run in the background. */
+export async function syncSheltersIfStale() {
+  pendingSync ??= syncIfStale()
     .catch((error: unknown) => {
       console.error("Failed to sync shelters:", error);
     })
